@@ -1,0 +1,12 @@
+-keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**
+-dontwarn javax.script.**
+-dontwarn java.beans.**
+-dontwarn jdk.dynalink.**
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.annotation.**
+-dontwarn org.jsoup.**
+-dontwarn com.google.re2j.**
+-dontwarn org.jspecify.**

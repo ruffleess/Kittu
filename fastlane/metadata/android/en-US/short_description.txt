@@ -1,0 +1,1 @@
+A lightweight YouTube Music client with Material You, free of Google services
