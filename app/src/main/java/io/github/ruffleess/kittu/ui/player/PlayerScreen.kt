@@ -51,10 +51,13 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -107,7 +110,9 @@ private const val FORMAT_VISIBLE_MS = 40_000L
 
 @Composable
 fun PlayerTheme(colors: ArtColors, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = MaterialTheme.colorScheme.forArt(colors), content = content)
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme.forArt(colors)) {
+        CompositionLocalProvider(LocalContentColor provides colors.content, content = content)
+    }
 }
 
 @Composable
@@ -469,15 +474,19 @@ private fun Controls(state: PlayerState) {
 @Composable
 private fun PlayButton(state: PlayerState, modifier: Modifier, icon: Int) {
     val player = LocalPlayer.current
-    FilledIconButton(
+    Surface(
         onClick = player::toggle,
         modifier = modifier,
         shape = RoundedCornerShape(if (state.isPlaying) 24.dp else 36.dp),
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
     ) {
-        if (state.isBuffering && !state.isPlaying) {
-            CircularProgressIndicator(Modifier.size((icon * 0.8f).dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 3.dp)
-        } else {
-            Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(icon.dp))
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (state.isBuffering && !state.isPlaying) {
+                CircularProgressIndicator(Modifier.size((icon * 0.8f).dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 3.dp)
+            } else {
+                Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Play or pause", Modifier.size(icon.dp))
+            }
         }
     }
 }

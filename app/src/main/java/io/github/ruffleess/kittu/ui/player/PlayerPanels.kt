@@ -1,5 +1,13 @@
 package io.github.ruffleess.kittu.ui.player
 
+import androidx.activity.compose.BackHandler
+import io.github.ruffleess.kittu.innertube.CommentsPage
+import io.github.ruffleess.kittu.innertube.CommentSort
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
@@ -125,7 +133,7 @@ private fun Message(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
 private data class QueueEntry(val key: String, val song: Song, val auto: Boolean)
@@ -326,53 +334,85 @@ private fun SyncedLyrics(lyrics: SongLyrics, state: PlayerState, modifier: Modif
     }
 }
 
+private class CommentList {
+    val items = mutableStateListOf<Comment>()
+    var next by mutableStateOf<Continuation?>(null)
+    var loading by mutableStateOf(true)
+    var failed by mutableStateOf(false)
+
+    suspend fun load(first: suspend () -> CommentsPage, more: Continuation?, onPage: (CommentsPage) -> Unit = {}) {
+        loading = true
+        runCatching { if (more == null) first() else InnerTube.comments(more) }
+            .onSuccess { page ->
+                if (more == null) {
+                    items.clear()
+                    onPage(page)
+                }
+                items.addAll(page.comments.filter { new -> items.none { it.id == new.id } })
+                next = page.continuation
+                failed = false
+            }
+            .onFailure { failed = items.isEmpty() }
+        loading = false
+    }
+}
+
 @Composable
 private fun CommentsPanel(song: Song, modifier: Modifier) {
     val account by AccountStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val comments = remember(song.id) { mutableStateListOf<Comment>() }
-    var next by remember(song.id) { mutableStateOf<Continuation?>(null) }
+    val main = remember(song.id) { CommentList() }
     var count by remember(song.id) { mutableStateOf<String?>(null) }
     var create by remember(song.id) { mutableStateOf<String?>(null) }
-    var loading by remember(song.id) { mutableStateOf(true) }
-    var failed by remember(song.id) { mutableStateOf(false) }
+    var sorts by remember(song.id) { mutableStateOf<List<CommentSort>>(emptyList()) }
+    var sort by remember(song.id) { mutableStateOf<CommentSort?>(null) }
     var draft by remember(song.id) { mutableStateOf("") }
     var posting by remember { mutableStateOf(false) }
+    var thread by remember(song.id) { mutableStateOf<Comment?>(null) }
     val list = rememberLazyListState()
 
-    suspend fun load(continuation: Continuation?) {
-        loading = true
-        runCatching { if (continuation == null) InnerTube.comments(song.id) else InnerTube.comments(continuation) }
-            .onSuccess { page ->
-                if (continuation == null) {
-                    comments.clear()
-                    count = page.count
-                    create = page.createParams
-                }
-                comments.addAll(page.comments.filter { new -> comments.none { it.id == new.id } })
-                next = page.continuation
-                failed = false
-            }
-            .onFailure { failed = comments.isEmpty() }
-        loading = false
+    suspend fun reload() {
+        val chosen = sort
+        main.load({ if (chosen == null) InnerTube.comments(song.id) else InnerTube.comments(chosen.continuation) }, null) { page ->
+            if (page.count != null) count = page.count
+            if (page.createParams != null) create = page.createParams
+            if (page.sorts.isNotEmpty()) sorts = page.sorts
+        }
     }
 
-    LaunchedEffect(song.id) { load(null) }
-    LaunchedEffect(list, song.id) {
+    LaunchedEffect(song.id, sort) { reload() }
+    LaunchedEffect(list, song.id, thread) {
+        if (thread != null) return@LaunchedEffect
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
             .collect { (last, total) ->
-                if (last != null && last >= total - 4 && !loading && next != null) load(next)
+                if (last != null && last >= total - 4 && !main.loading && main.next != null) main.load({ InnerTube.comments(song.id) }, main.next)
             }
+    }
+
+    val open = thread
+    if (open != null) {
+        RepliesView(open, onBack = { thread = null }, modifier = modifier)
+        return
     }
 
     when {
-        loading && comments.isEmpty() -> Loading(modifier)
-        failed -> Message("Couldn't load comments", modifier)
-        comments.isEmpty() && create == null -> Message("No comments on this song", modifier)
+        main.loading && main.items.isEmpty() -> Loading(modifier)
+        main.failed -> Message("Couldn't load comments", modifier)
         else -> LazyColumn(state = list, modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item {
                 Column {
-                    count?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(count ?: "Comments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        sorts.forEach { option ->
+                            val selected = sort?.title == option.title || (sort == null && option.selected)
+                            FilterChip(
+                                selected = selected,
+                                onClick = { if (!selected) sort = option },
+                                label = { Text(option.title) },
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    }
                     val params = create
                     if (account.account != null && params != null) {
                         Spacer(Modifier.height(8.dp))
@@ -382,10 +422,12 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
                             posting = true
                             scope.launch {
                                 runCatching { InnerTube.postComment(params, text) }
-                                    .onSuccess {
+                                    .onSuccess { posted ->
                                         draft = ""
                                         Actions.message("Comment posted")
-                                        load(null)
+                                        reload()
+                                        if (posted != null && main.items.none { it.id == posted.id }) main.items.add(0, posted)
+                                        list.scrollToItem(0)
                                     }
                                     .onFailure { Actions.message("Couldn't post your comment") }
                                 posting = false
@@ -408,16 +450,70 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
                     }
                 }
             }
-            items(comments, key = { it.id }) { comment -> CommentRow(comment) }
-            if (next != null) item { Loading(Modifier.height(72.dp)) }
+            if (main.items.isEmpty()) item { Message("No comments yet") }
+            items(main.items, key = { it.id }) { comment ->
+                CommentRow(comment, onUpdate = { updated ->
+                    val index = main.items.indexOfFirst { it.id == updated.id }
+                    if (index >= 0) main.items[index] = updated
+                }, onReplies = { thread = comment })
+            }
+            if (main.next != null) item { SmallLoading() }
         }
     }
 }
 
 @Composable
-private fun CommentRow(comment: Comment) {
+private fun RepliesView(parent: Comment, onBack: () -> Unit, modifier: Modifier) {
+    val replies = remember(parent.id) { CommentList() }
+    val list = rememberLazyListState()
+    val token = parent.repliesToken
+    LaunchedEffect(parent.id) {
+        if (token != null) replies.load({ InnerTube.comments(Continuation(token, legacy = false)) }, null) else replies.loading = false
+    }
+    LaunchedEffect(list, parent.id) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
+            .collect { (last, total) ->
+                if (last != null && last >= total - 3 && !replies.loading && replies.next != null) {
+                    replies.load({ InnerTube.comments(Continuation(token!!, legacy = false)) }, replies.next)
+                }
+            }
+    }
+    BackHandler(onBack = onBack)
+    LazyColumn(state = list, modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+                Text("Replies", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+        }
+        item { CommentRow(parent, onUpdate = {}, onReplies = null) }
+        item { HorizontalDivider() }
+        items(replies.items, key = { it.id }) { reply ->
+            CommentRow(reply, onUpdate = { updated ->
+                val index = replies.items.indexOfFirst { it.id == updated.id }
+                if (index >= 0) replies.items[index] = updated
+            }, onReplies = null, modifier = Modifier.padding(start = 24.dp))
+        }
+        when {
+            replies.loading || replies.next != null -> item { SmallLoading() }
+            replies.failed -> item { Message("Couldn't load replies") }
+        }
+    }
+}
+
+@Composable
+private fun SmallLoading() {
+    Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(32.dp))
+    }
+}
+
+@Composable
+private fun CommentRow(comment: Comment, onUpdate: (Comment) -> Unit, onReplies: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val account by AccountStore.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
-    Row {
+    Row(modifier) {
         Thumbnail(comment.avatar, Modifier.size(36.dp), CircleShape, 88)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -444,19 +540,56 @@ private fun CommentRow(comment: Comment) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable { expanded = !expanded },
             )
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                comment.likes?.takeIf { it != "0" }?.let {
-                    Icon(Icons.Rounded.ThumbUp, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(" $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconToggleButton(
+                    checked = comment.liked,
+                    onCheckedChange = { like ->
+                        val action = if (like) comment.likeAction else comment.unlikeAction
+                        if (account.account == null || action == null) {
+                            Actions.message("Sign in to like comments")
+                            return@IconToggleButton
+                        }
+                        val before = comment
+                        onUpdate(comment.copy(liked = like, likes = adjust(comment.likes, if (like) 1 else -1)))
+                        scope.launch {
+                            runCatching { InnerTube.commentAction(action) }.onFailure {
+                                onUpdate(before)
+                                Actions.message("Couldn't like that comment")
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        if (comment.liked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
+                        "Like",
+                        Modifier.size(18.dp),
+                        tint = if (comment.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                comment.replies?.takeIf { it != "0" }?.let {
-                    Icon(Icons.Rounded.ChatBubbleOutline, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(" $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    comment.likes?.takeIf { it != "0" }.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onReplies != null && comment.repliesToken != null) {
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = onReplies) {
+                        Icon(Icons.Rounded.ChatBubbleOutline, null, Modifier.size(16.dp))
+                        Text(
+                            "  ${comment.replies?.let { "$it ${if (it == "1") "reply" else "replies"}" } ?: "Replies"}",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun adjust(count: String?, delta: Int): String? {
+    val value = count?.toIntOrNull() ?: return if (count == null && delta > 0) "1" else count
+    return (value + delta).coerceAtLeast(0).toString()
 }
 
 fun PlayerPanel.icon() = when (this) {

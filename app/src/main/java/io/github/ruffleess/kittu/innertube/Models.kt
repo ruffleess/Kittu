@@ -115,11 +115,19 @@ data class Comment(
     val likes: String?,
     val replies: String?,
     val isCreator: Boolean,
+    val repliesToken: String? = null,
+    val liked: Boolean = false,
+    val likeAction: String? = null,
+    val unlikeAction: String? = null,
+    val isReply: Boolean = false,
 )
+
+data class CommentSort(val title: String, val continuation: Continuation, val selected: Boolean)
 
 data class CommentsPage(
     val comments: List<Comment>,
     val continuation: Continuation?,
     val count: String?,
     val createParams: String?,
+    val sorts: List<CommentSort> = emptyList(),
 )

@@ -20,6 +20,9 @@ fun JsonElement?.at(vararg path: Any): JsonElement? {
 val JsonElement?.str: String?
     get() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+val JsonElement?.raw: String?
+    get() = (this as? JsonPrimitive)?.content
+
 val JsonElement?.list: List<JsonElement>
     get() = (this as? JsonArray) ?: emptyList()
 

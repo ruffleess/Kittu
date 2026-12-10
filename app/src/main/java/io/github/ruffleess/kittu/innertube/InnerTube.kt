@@ -291,43 +291,75 @@ object InnerTube {
         return comments(Continuation(token, legacy = false))
     }
 
-    suspend fun comments(continuation: Continuation): CommentsPage {
-        val json = post("next", continuation)
+    private fun parseComments(json: JsonElement): List<Comment> {
         val payloads = json.findAll("commentEntityPayload").associateBy { it.at("key").str }
-        val keys = json.findAll("commentThreadRenderer").mapNotNull { it.at("commentViewModel", "commentViewModel", "commentKey").str }
-        val ordered = keys.mapNotNull { payloads[it] }.ifEmpty { payloads.values.filter { it.at("properties", "replyLevel").str == "0" } }
-        val comments = ordered.mapNotNull { payload ->
+        val surfaces = json.findAll("engagementToolbarSurfaceEntityPayload").associateBy { it.at("key").str }
+        val states = json.findAll("engagementToolbarStateEntityPayload").associateBy { it.at("key").str }
+        val replies = json.findAll("commentThreadRenderer").mapNotNull { thread ->
+            val id = thread.at("commentViewModel", "commentViewModel", "commentId").str ?: return@mapNotNull null
+            val token = thread.at("replies", "commentRepliesRenderer", "subThreads").list
+                .firstNotNullOfOrNull { it.at("continuationItemRenderer")?.findFirst("continuationCommand")?.at("token").str }
+            token?.let { id to it }
+        }.toMap()
+        val models = json.findAll("commentViewModel").mapNotNull { model ->
+            model.at("commentKey").str?.let { it to model }
+        }.distinctBy { it.first }
+        val ordered = models.mapNotNull { (key, model) -> payloads[key]?.let { it to model } }
+            .ifEmpty { payloads.values.map { it to null } }
+        return ordered.mapNotNull { (payload, model) ->
             val properties = payload.at("properties")
             val id = properties.at("commentId").str ?: return@mapNotNull null
+            val surface = surfaces[model?.at("toolbarSurfaceKey").str]
+            val state = states[properties.at("toolbarStateKey").str ?: model?.at("toolbarStateKey").str]
+            val liked = state?.at("likeState").str == "TOOLBAR_LIKE_STATE_LIKED"
             Comment(
                 id = id,
                 author = payload.at("author", "displayName").str ?: properties.at("authorButtonA11y").str.orEmpty(),
                 avatar = payload.at("author", "avatarThumbnailUrl").str,
                 text = properties.at("content", "content").str.orEmpty(),
                 published = properties.at("publishedTime").str.orEmpty(),
-                likes = payload.at("toolbar", "likeCountNotliked").str?.trim()?.ifEmpty { null },
+                likes = payload.at("toolbar", if (liked) "likeCountLiked" else "likeCountNotliked").str?.trim()?.ifEmpty { null },
                 replies = payload.at("toolbar", "replyCount").str?.trim()?.ifEmpty { null },
-                isCreator = payload.at("author", "isCreator").str == "true" || payload.at("author", "isArtist").str == "true",
+                isCreator = payload.at("author", "isCreator").raw == "true" || payload.at("author", "isArtist").raw == "true",
+                repliesToken = replies[id],
+                liked = liked,
+                likeAction = surface?.at("likeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str,
+                unlikeAction = surface?.at("unlikeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str,
+                isReply = properties.at("replyLevel").raw?.toIntOrNull()?.let { it > 0 } == true,
             )
         }
+    }
+
+    suspend fun comments(continuation: Continuation): CommentsPage {
+        val json = post("next", continuation)
+        val comments = parseComments(json)
         val actions = json.at("onResponseReceivedEndpoints").list.flatMap { endpoint ->
             (endpoint.at("reloadContinuationItemsCommand", "continuationItems") ?: endpoint.at("appendContinuationItemsAction", "continuationItems")).list
         }
         val next = actions.lastOrNull()?.at("continuationItemRenderer")?.findFirst("continuationCommand")?.at("token").str
-        val count = json.findFirst("commentsHeaderRenderer")?.at("countText").text()
+        val header = json.findFirst("commentsHeaderRenderer")
+        val count = header?.at("countText").text()
         val create = json.findFirst("createCommentEndpoint")?.at("createCommentParams").str
-        return CommentsPage(comments, next?.let { Continuation(it, legacy = false) }, count, create)
+        val sorts = header?.findFirst("sortFilterSubMenuRenderer")?.at("subMenuItems").list.orEmpty().mapNotNull { item ->
+            val title = item.at("title").str ?: return@mapNotNull null
+            val token = item.findFirst("reloadContinuationData")?.at("continuation").str
+                ?: return@mapNotNull null
+            CommentSort(title, Continuation(token, legacy = false), item.at("selected").raw == "true")
+        }
+        return CommentsPage(comments, next?.let { Continuation(it, legacy = false) }, count, create, sorts)
     }
 
-    suspend fun postComment(params: String, text: String) {
+    suspend fun postComment(params: String, text: String): Comment? {
         val json = post("comment/create_comment") {
             put("createCommentParams", params)
             put("commentText", text)
         }
-        if (json.findFirst("commentEntityPayload") == null && json.findFirst("createCommentAction") == null &&
-            json.at("actionResult", "status").str != "STATUS_SUCCEEDED"
-        ) {
-            throw IOException("Comment was not posted")
+        return parseComments(json).firstOrNull()
+    }
+
+    suspend fun commentAction(action: String) {
+        post("comment/perform_comment_action") {
+            put("actions", buildJsonArray { add(JsonPrimitive(action)) })
         }
     }
 

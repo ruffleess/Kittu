@@ -1,0 +1,1 @@
+Comments can be sorted by top or newest, show replies and can be liked. Your comment shows up right after posting. Fixed black text in the split player in dark mode and an off-center loading spinner.
