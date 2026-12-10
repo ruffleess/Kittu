@@ -1,13 +1,23 @@
-<p>Lyre is a free and open source YouTube Music client for Android. It does not need Google Play Services, a Google account or any proprietary library.</p>
-<p><b>Features</b></p>
+<p>Kittu is a free and open source YouTube Music client for Android. It does not need Google Play Services or any proprietary library.</p>
+<p><b>Listening</b></p>
 <ul>
-<li>Browse the YouTube Music home feed, albums, artists and playlists</li>
-<li>Search with suggestions and filters for songs, videos, albums, artists and playlists</li>
-<li>Background playback with media notification and lock screen controls</li>
-<li>Endless radio and an editable queue</li>
-<li>Lyrics</li>
-<li>Local library of liked songs, albums, artists, playlists and listening history, stored only on your device</li>
-<li>Material You dynamic colors, light and dark themes and a pure black mode</li>
-<li>Audio cache for smoother playback</li>
+<li>Home feed, search with suggestions and filters, album, artist and playlist pages</li>
+<li>Background playback with notification and lock screen controls</li>
+<li>Endless radio, queue editing, lyrics</li>
+<li>Optional audio offload to dedicated audio hardware</li>
 </ul>
-<p>Lyre talks directly to YouTube Music and uses NewPipe Extractor to resolve audio streams. It has no analytics and no trackers.</p>
+<p><b>Your account</b></p>
+<ul>
+<li>Sign in for your personal home, liked songs, playlists, albums, artists and history</li>
+<li>Likes, saves, subscriptions and adding to playlists sync back to your account</li>
+<li>Your account is kept inside Kittu only. Nothing is added to Android's account settings</li>
+<li>Optionally send your listening activity to Google for history, recommendations and Recap</li>
+</ul>
+<p><b>Downloads</b></p>
+<ul>
+<li>Choose the exact stream, such as Opus 160 kbps at 48 kHz, without re-encoding</li>
+<li>Tagged Opus files with embedded cover art</li>
+<li>Any download folder, with Jellyfin, Plex and Kodi friendly folder layouts and cover.jpg files</li>
+<li>Smart downloads: songs you play often, liked songs, saved albums and playlists, with Wi-Fi only, storage limits and cleanup</li>
+</ul>
+<p>Kittu has no analytics and no trackers. It is inspired by umihi-music.</p>

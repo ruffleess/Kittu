@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Lyre"
+rootProject.name = "Kittu"
 include(":app")
