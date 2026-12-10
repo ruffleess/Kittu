@@ -240,6 +240,13 @@ fun SettingsScreen(padding: PaddingValues) {
                 ) { value -> Prefs.update { it.copy(audioOffload = value) } }
             }
             item {
+                SwitchRow(
+                    "Smooth song transitions",
+                    "Skip the silence at the end and start of songs so the next one starts right away. Quiet parts in the middle of songs are left alone. Not used with audio offload.",
+                    settings.gapless,
+                ) { value -> Prefs.update { it.copy(gapless = value) } }
+            }
+            item {
                 ClickRow(
                     "Preload upcoming songs",
                     if (settings.preloadCount == 0) "Off. Only the playing song is loaded" else "Next ${settings.preloadCount} ${if (settings.preloadCount == 1) "song" else "songs"}, after the playing song has fully loaded",

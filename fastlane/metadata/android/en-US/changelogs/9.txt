@@ -1,0 +1,1 @@
+New statistics screen in the Library: listening time, plays, top songs and artists, streaks and when you listen most. Songs now flow into each other without the silence at the end and start of tracks.

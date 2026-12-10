@@ -91,6 +91,7 @@ import io.github.ruffleess.kittu.ui.screens.LoginScreen
 import io.github.ruffleess.kittu.ui.screens.SearchScreen
 import io.github.ruffleess.kittu.ui.screens.SettingsScreen
 import io.github.ruffleess.kittu.ui.screens.SmartDownloadsScreen
+import io.github.ruffleess.kittu.ui.screens.StatsScreen
 import io.github.ruffleess.kittu.ui.theme.isDark
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -374,6 +375,7 @@ private fun TabHost(tab: Tab, nav: NavHostController) {
             composable(Routes.LIBRARY) { LibraryScreen(padding) }
             composable(Routes.SETTINGS) { SettingsScreen(padding) }
             composable(Routes.SMART) { SmartDownloadsScreen(padding) }
+            composable(Routes.STATS) { StatsScreen(padding) }
             composable(Routes.LOGIN) { LoginScreen() }
             composable(Routes.ALBUM) { CollectionScreen(it.decodedId(), padding) }
             composable(Routes.PLAYLIST) { CollectionScreen(it.decodedId(), padding) }

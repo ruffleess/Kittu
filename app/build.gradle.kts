@@ -23,8 +23,8 @@ android {
         applicationId = "io.github.ruffleess.kittu"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.45"
+        versionCode = 9
+        versionName = "1.46"
     }
 
     signingConfigs {

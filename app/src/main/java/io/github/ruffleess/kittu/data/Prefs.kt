@@ -39,6 +39,7 @@ data class Settings(
     val shareLink: ShareLink = ShareLink.YoutuBe,
     val preloadCount: Int = 2,
     val preloadKb: Int = 1024,
+    val gapless: Boolean = true,
 )
 
 @Serializable

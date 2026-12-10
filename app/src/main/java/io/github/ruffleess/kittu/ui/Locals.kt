@@ -22,6 +22,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val LOGIN = "login"
     const val SMART = "smart"
+    const val STATS = "stats"
     const val ALBUM = "album/{id}"
     const val PLAYLIST = "playlist/{id}"
     const val ARTIST = "artist/{id}"

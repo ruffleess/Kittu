@@ -10,6 +10,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import io.github.ruffleess.kittu.data.AccountStore
 import io.github.ruffleess.kittu.data.Library
+import io.github.ruffleess.kittu.data.Stats
 import io.github.ruffleess.kittu.download.DownloadWorker
 import io.github.ruffleess.kittu.download.Downloads
 import io.github.ruffleess.kittu.download.SmartDownloads
@@ -34,6 +35,7 @@ class App : Application(), SingletonImageLoader.Factory {
         Prefs.init(this)
         AccountStore.init(this)
         Library.init(this)
+        Stats.init(this)
         DownloadWorker.createChannel(this)
         Downloads.init(this)
         SmartDownloads.onStart()

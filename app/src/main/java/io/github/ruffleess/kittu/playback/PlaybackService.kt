@@ -27,11 +27,13 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.ruffleess.kittu.MainActivity
 import io.github.ruffleess.kittu.data.Library
 import io.github.ruffleess.kittu.data.Prefs
+import io.github.ruffleess.kittu.data.Stats
 import io.github.ruffleess.kittu.download.Downloads
 import io.github.ruffleess.kittu.download.SmartDownloads
 import io.github.ruffleess.kittu.data.QueueStore
 import io.github.ruffleess.kittu.data.SavedQueue
 import io.github.ruffleess.kittu.extractor.StreamResolver
+import io.github.ruffleess.kittu.innertube.Song
 import io.github.ruffleess.kittu.innertube.InnerTube
 import io.github.ruffleess.kittu.net.Http
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +75,7 @@ class PlaybackService : MediaSessionService() {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         val dataSource = RoutingDataSource.Factory(DefaultDataSource.Factory(this), cached)
 
-        player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this, EdgeSilenceRenderersFactory(this))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setLoadControl(WholeSongLoadControl())
             .setAudioAttributes(
@@ -109,6 +111,8 @@ class PlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(1000)
                 trackPlay()
+                trimEdges()
+                resolveNext()
                 preload()
             }
         }
@@ -118,23 +122,47 @@ class PlaybackService : MediaSessionService() {
     private var playedMs = 0L
     private var counted = false
 
+    private var playSong: Song? = null
+
     private fun trackPlay() {
         val item = player.currentMediaItem ?: return
         if (item.mediaId != playId) {
             playId = item.mediaId
+            playSong = item.toSong()
             playedMs = 0
             counted = false
         }
         if (!player.isPlaying) return
         playedMs += 1000
+        playSong?.let { Stats.listened(it, 1000) }
         val duration = player.duration.takeIf { it > 0 } ?: return
         if (!counted && playedMs >= minOf(30_000L, duration / 2)) {
             counted = true
             val song = item.toSong() ?: return
+            Stats.played(song)
             val count = Library.countPlay(song)
             SmartDownloads.onPlayCounted(song, count)
             HistorySync.report(song.id, (playedMs / 1000).toInt(), (duration / 1000).toInt())
         }
+    }
+
+    private fun trimEdges() {
+        val settings = Prefs.state.value
+        val want = EdgeSilence.shouldTrim(settings.gapless && !settings.audioOffload, player.currentPosition, player.duration)
+        if (player.skipSilenceEnabled != want) player.skipSilenceEnabled = want
+    }
+
+    private var resolvingNext: String? = null
+
+    private fun resolveNext() {
+        val duration = player.duration
+        if (duration <= 0 || duration - player.currentPosition > 60_000) return
+        val index = player.nextMediaItemIndex
+        if (index == C.INDEX_UNSET) return
+        val id = player.getMediaItemAt(index).mediaId
+        if (id == resolvingNext || Downloads.isDownloaded(id) || StreamResolver.cached(id) != null) return
+        resolvingNext = id
+        scope.launch(Dispatchers.IO) { runCatching { StreamResolver.resolve(id) } }
     }
 
     private fun preload() {
@@ -185,7 +213,7 @@ class PlaybackService : MediaSessionService() {
                 if (enabled) TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
                 else TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
             )
-            .setIsGaplessSupportRequired(false)
+            .setIsGaplessSupportRequired(true)
             .build()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setAudioOffloadPreferences(preferences)
@@ -265,6 +293,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun save() {
+        Stats.flush()
         if (!::player.isInitialized) return
         val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }.filter { it.toSong() != null }
         val songs = items.mapNotNull { it.toSong() }

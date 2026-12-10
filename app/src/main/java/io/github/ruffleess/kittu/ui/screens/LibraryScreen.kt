@@ -1,5 +1,7 @@
 package io.github.ruffleess.kittu.ui.screens
 
+import io.github.ruffleess.kittu.ui.Routes
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,6 +138,7 @@ fun LibraryScreen(padding: PaddingValues) {
             TopAppBar(
                 title = { Text("Library") },
                 actions = {
+                    IconButton(onClick = { nav.navigate(Routes.STATS) }) { Icon(Icons.Rounded.Insights, "Statistics") }
                     if (!signedIn && tab == Tab.History && library.history.isNotEmpty()) {
                         IconButton(onClick = Library::clearHistory) { Icon(Icons.Rounded.DeleteSweep, "Clear history") }
                     }
