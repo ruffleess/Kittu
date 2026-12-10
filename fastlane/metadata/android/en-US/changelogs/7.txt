@@ -1,0 +1,1 @@
+Liking comments while signed in finds YouTube's like action more reliably.

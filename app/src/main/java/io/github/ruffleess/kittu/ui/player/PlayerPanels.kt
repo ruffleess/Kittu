@@ -545,8 +545,12 @@ private fun CommentRow(comment: Comment, onUpdate: (Comment) -> Unit, onReplies:
                     checked = comment.liked,
                     onCheckedChange = { like ->
                         val action = if (like) comment.likeAction else comment.unlikeAction
-                        if (account.account == null || action == null) {
+                        if (account.account == null) {
                             Actions.message("Sign in to like comments")
+                            return@IconToggleButton
+                        }
+                        if (action == null) {
+                            Actions.message("YouTube didn't offer a like button for this comment")
                             return@IconToggleButton
                         }
                         val before = comment

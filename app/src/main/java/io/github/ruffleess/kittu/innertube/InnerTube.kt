@@ -306,6 +306,7 @@ object InnerTube {
         }.distinctBy { it.first }
         val ordered = models.mapNotNull { (key, model) -> payloads[key]?.let { it to model } }
             .ifEmpty { payloads.values.map { it to null } }
+        val found = CommentActions.collect(json, ordered.mapNotNull { it.first.at("properties", "commentId").str })
         return ordered.mapNotNull { (payload, model) ->
             val properties = payload.at("properties")
             val id = properties.at("commentId").str ?: return@mapNotNull null
@@ -323,8 +324,8 @@ object InnerTube {
                 isCreator = payload.at("author", "isCreator").raw == "true" || payload.at("author", "isArtist").raw == "true",
                 repliesToken = replies[id],
                 liked = liked,
-                likeAction = surface?.at("likeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str,
-                unlikeAction = surface?.at("unlikeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str,
+                likeAction = surface?.at("likeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str ?: found[id]?.like,
+                unlikeAction = surface?.at("unlikeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str ?: found[id]?.unlike,
                 isReply = properties.at("replyLevel").raw?.toIntOrNull()?.let { it > 0 } == true,
             )
         }
