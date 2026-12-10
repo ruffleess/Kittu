@@ -1,0 +1,1 @@
+The player now always stays dark in dark mode, even with very light album art, so it no longer flashes bright with unreadable text.

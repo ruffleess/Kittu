@@ -51,7 +51,7 @@ private fun extract(bitmap: Bitmap, darkTheme: Boolean): ArtColors {
     val swatches = palette.swatches
     val population = swatches.sumOf { it.population }.coerceAtLeast(1)
     val brightness = swatches.sumOf { Color(it.rgb).luminance().toDouble() * it.population } / population
-    val useDark = if (darkTheme) brightness < 0.45 else brightness < 0.06
+    val useDark = darkTheme || brightness < 0.06
     val dominant = palette.dominantSwatch?.rgb?.toColor() ?: Color.Gray
     return if (useDark) {
         val top = (palette.darkVibrantSwatch ?: palette.darkMutedSwatch ?: palette.mutedSwatch)?.rgb?.toColor()?.withLuminance(true, 0.12f)

@@ -14,7 +14,7 @@ Kittu is inspired by [umihi-music](https://github.com/ilianoKokoro/umihi-music).
 - Drag songs to reorder the queue. Songs you add go after your own songs and before the autoplay songs, which are shown below a separator and join your queue as they start playing
 - Time synced lyrics from [LRCLIB](https://lrclib.net) that follow the song and let you tap a line to jump to it, with YouTube Music's own lyrics as a fallback
 - Song comments, likes and dislikes (a broken heart), and sharing as clean `youtu.be`, YouTube or YouTube Music links, or YouTube Music's tracked link if you prefer
-- Player colors are picked from the album art. Dark mode prefers dark colors unless the art is mostly light, and light mode the other way around
+- Player colors are picked from the album art. Dark mode always stays dark, and light mode only turns dark for very dark art
 - Tap the album art to pause, swipe it to skip, long press it to turn it into a full height background
 - Shows the actual stream for the first 40 seconds of every song, for example 48 kHz · OPUS · 160 kbps
 - The playing song is always loaded first and in full, then a chosen number of upcoming songs is preloaded by a chosen amount
