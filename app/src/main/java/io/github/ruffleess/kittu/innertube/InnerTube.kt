@@ -28,8 +28,8 @@ object InnerTube {
     private const val CLIENT_VERSION = "1.20261201.01.00"
     private val jsonType = "application/json".toMediaType()
 
-    private val language: String get() = Locale.getDefault().toLanguageTag().ifEmpty { "en" }
-    private val country: String get() = Locale.getDefault().country.ifEmpty { "US" }
+    private val language: String get() = Locales.language(Locale.getDefault())
+    private val country: String get() = Locales.country(Locale.getDefault())
 
     class ApiException(val code: Int, message: String) : IOException(message)
 

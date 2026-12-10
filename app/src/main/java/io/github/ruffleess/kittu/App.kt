@@ -29,7 +29,7 @@ class App : Application(), SingletonImageLoader.Factory {
         NewPipe.init(
             NewPipeDownloader(Http.client),
             Localization.fromLocale(locale),
-            ContentCountry(locale.country.ifEmpty { "US" })
+            ContentCountry(io.github.ruffleess.kittu.innertube.Locales.country(locale))
         )
         Prefs.init(this)
         AccountStore.init(this)

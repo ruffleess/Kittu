@@ -1,0 +1,1 @@
+Fixed HTTP 400 errors on devices whose language or region settings YouTube doesn't recognize, and on signed-in normal Google accounts. Errors now show the reason. New pixel art cat icon that switches to white on black in dark mode, with themed icon support.
