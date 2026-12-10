@@ -1,5 +1,15 @@
 package io.github.ruffleess.kittu.ui.player
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -117,22 +128,116 @@ private fun Loading(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
 }
 
+private data class QueueEntry(val key: String, val song: Song, val auto: Boolean)
+
 @Composable
 private fun QueuePanel(state: PlayerState, modifier: Modifier) {
     val player = LocalPlayer.current
     val list = rememberLazyListState(initialFirstVisibleItemIndex = (state.index - 1).coerceAtLeast(0))
+    val entries = remember { mutableStateListOf<QueueEntry>() }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var dragFrom by remember { mutableIntStateOf(-1) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    var playingKey by remember { mutableStateOf<String?>(null) }
+    val latest by rememberUpdatedState(state)
+
+    LaunchedEffect(state.queue, state.auto) {
+        if (dragging != null) return@LaunchedEffect
+        val seen = mutableMapOf<String, Int>()
+        val fresh = state.queue.mapIndexed { index, song ->
+            val count = seen.merge(song.id, 1, Int::plus) ?: 1
+            QueueEntry("${song.id}#$count", song, state.auto.getOrNull(index) == true)
+        }
+        entries.clear()
+        entries.addAll(fresh)
+    }
+
+    fun drop() {
+        val key = dragging ?: return
+        val to = entries.indexOfFirst { it.key == key }
+        val current = entries.indexOfFirst { it.key == playingKey }
+        val auto = key != playingKey && to > current && to > 0 && entries[to - 1].auto
+        if (to >= 0 && dragFrom >= 0) {
+            entries[to] = entries[to].copy(auto = auto)
+            player.move(dragFrom, to, auto)
+        }
+        dragging = null
+        dragFrom = -1
+        offset = 0f
+    }
+
     LazyColumn(state = list, modifier = modifier.fillMaxSize()) {
-        itemsIndexed(state.queue, key = { index, song -> "$index:${song.id}" }) { index, song ->
-            SongRow(
-                song = song,
-                onClick = { player.skipTo(index) },
-                active = index == state.index,
-                trailing = {
-                    if (index != state.index) {
-                        IconButton(onClick = { player.remove(index) }) { Icon(Icons.Rounded.Close, "Remove") }
+        itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+            val isDragged = entry.key == dragging
+            val separator = entry.auto && index > state.index && (index == 0 || !entries[index - 1].auto)
+            Column(
+                Modifier
+                    .zIndex(if (isDragged) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragged) offset else 0f
+                        shadowElevation = if (isDragged) 12f else 0f
                     }
-                },
-            )
+                    .then(if (isDragged) Modifier else Modifier.animateItem()),
+            ) {
+                if (separator) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HorizontalDivider(Modifier.weight(1f))
+                        Text(
+                            "  Autoplay  ",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HorizontalDivider(Modifier.weight(1f))
+                    }
+                }
+                SongRow(
+                    song = entry.song,
+                    onClick = { player.skipTo(index) },
+                    active = index == state.index,
+                    modifier = Modifier.background(if (isDragged) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent),
+                    trailing = {
+                        if (index != state.index) {
+                            IconButton(onClick = { player.remove(index) }) { Icon(Icons.Rounded.Close, "Remove") }
+                        }
+                        Icon(
+                            Icons.Rounded.DragHandle,
+                            "Reorder",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .padding(8.dp)
+                                .pointerInput(entry.key) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            dragging = entry.key
+                                            dragFrom = entries.indexOfFirst { it.key == entry.key }
+                                            playingKey = entries.getOrNull(latest.index)?.key
+                                            offset = 0f
+                                        },
+                                        onDragEnd = { drop() },
+                                        onDragCancel = { drop() },
+                                        onDrag = { change, amount ->
+                                            change.consume()
+                                            offset += amount.y
+                                            val items = list.layoutInfo.visibleItemsInfo
+                                            val self = items.firstOrNull { it.key == entry.key } ?: return@detectDragGestures
+                                            val center = self.offset + offset + self.size / 2f
+                                            val target = items.firstOrNull { it.key != entry.key && center > it.offset && center < it.offset + it.size }
+                                            if (target != null) {
+                                                val from = entries.indexOfFirst { it.key == entry.key }
+                                                val to = target.index
+                                                if (from >= 0 && to in entries.indices && from != to) {
+                                                    entries.add(to, entries.removeAt(from))
+                                                    offset -= (target.offset - self.offset)
+                                                }
+                                            }
+                                        },
+                                    )
+                                },
+                        )
+                    },
+                )
+            }
         }
     }
 }

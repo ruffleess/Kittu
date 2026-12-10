@@ -9,6 +9,7 @@ import io.github.ruffleess.kittu.innertube.Song
 
 const val STREAM_SCHEME = "kittu"
 private const val SONG_KEY = "song"
+private const val AUTO_KEY = "auto"
 
 fun artwork(url: String?, size: Int = 544): String? {
     if (url == null) return null
@@ -16,7 +17,7 @@ fun artwork(url: String?, size: Int = 544): String? {
     return Regex("=s\\d+").let { if (it.containsMatchIn(resized)) resized.replace(it, "=s$size") else resized }
 }
 
-fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
+fun Song.toMediaItem(auto: Boolean = false): MediaItem = MediaItem.Builder()
     .setMediaId(id)
     .setUri("$STREAM_SCHEME://$id")
     .setCustomCacheKey(id)
@@ -30,7 +31,10 @@ fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
             .setIsPlayable(true)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-            .setExtras(Bundle().apply { putString(SONG_KEY, storeJson.encodeToString(Song.serializer(), this@toMediaItem)) })
+            .setExtras(Bundle().apply {
+                putString(SONG_KEY, storeJson.encodeToString(Song.serializer(), this@toMediaItem))
+                putBoolean(AUTO_KEY, auto)
+            })
             .build()
     )
     .build()
@@ -41,5 +45,13 @@ fun MediaItem.toSong(): Song? = mediaMetadata.extras?.getString(SONG_KEY)?.let {
     Song(id = it, title = mediaMetadata.title?.toString().orEmpty(), thumbnail = mediaMetadata.artworkUri?.toString())
 }
 
+val MediaItem.isAuto: Boolean get() = mediaMetadata.extras?.getBoolean(AUTO_KEY) == true
+
+fun MediaItem.withAuto(auto: Boolean): MediaItem {
+    if (isAuto == auto) return this
+    val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putBoolean(AUTO_KEY, auto) }
+    return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
 fun MediaItem.withStream(): MediaItem =
-    if (localConfiguration != null) this else (toSong()?.toMediaItem() ?: this)
+    if (localConfiguration != null) this else (toSong()?.toMediaItem(isAuto) ?: this)

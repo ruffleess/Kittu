@@ -26,6 +26,7 @@ data class PlayerState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val queue: List<Song> = emptyList(),
+    val auto: List<Boolean> = emptyList(),
     val index: Int = 0,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
@@ -102,12 +103,14 @@ class PlayerConnection(context: Context) {
             startedId = currentId
             startedAt = System.currentTimeMillis()
         }
-        val queue = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).toSong() }
+        val items = (0 until c.mediaItemCount).map { c.getMediaItemAt(it) }.filter { it.toSong() != null }
+        val queue = items.mapNotNull { it.toSong() }
         _state.value = PlayerState(
             current = c.currentMediaItem?.toSong(),
             isPlaying = c.isPlaying,
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             queue = queue,
+            auto = items.map { it.isAuto },
             index = c.currentMediaItemIndex,
             repeatMode = c.repeatMode,
             shuffle = c.shuffleModeEnabled,
@@ -144,7 +147,7 @@ class PlayerConnection(context: Context) {
         scope.launch {
             val page = runCatching { InnerTube.next(null, playlistId) }.getOrNull() ?: return@launch
             withController {
-                setMediaItems(page.songs.map { it.toMediaItem() })
+                setMediaItems(page.songs.mapIndexed { index, song -> song.toMediaItem(auto = index > 0) })
                 prepare()
                 play()
             }
@@ -162,7 +165,7 @@ class PlayerConnection(context: Context) {
             Radio.loading = false
             if (page == null || Radio.playlistId != playlistId) return@launch
             val existing = (0 until mediaItemCount).map { getMediaItemAt(it).mediaId }.toSet()
-            addMediaItems(page.songs.filter { it.id !in existing }.map { it.toMediaItem() })
+            addMediaItems(page.songs.filter { it.id !in existing }.map { it.toMediaItem(auto = true) })
             Radio.continuation = page.continuation
         }
     }
@@ -177,14 +180,17 @@ class PlayerConnection(context: Context) {
         addMediaItems(currentMediaItemIndex + 1, songs.map { it.toMediaItem() })
     }
 
+    private fun MediaController.userEnd(): Int =
+        ((currentMediaItemIndex + 1) until mediaItemCount).firstOrNull { getMediaItemAt(it).isAuto } ?: mediaItemCount
+
     fun enqueue(song: Song) = withController {
         if (mediaItemCount == 0) return@withController playRadio(song)
-        addMediaItem(song.toMediaItem())
+        addMediaItem(userEnd(), song.toMediaItem())
     }
 
     fun enqueue(songs: List<Song>) = withController {
         if (mediaItemCount == 0) return@withController playSongs(songs)
-        addMediaItems(songs.map { it.toMediaItem() })
+        addMediaItems(userEnd(), songs.map { it.toMediaItem() })
     }
 
     fun toggle() = withController {
@@ -200,7 +206,11 @@ class PlayerConnection(context: Context) {
     fun seekTo(position: Long) = withController { seekTo(position) }
     fun skipTo(index: Int) = withController { seekTo(index, 0); play() }
     fun remove(index: Int) = withController { removeMediaItem(index) }
-    fun move(from: Int, to: Int) = withController { moveMediaItem(from, to) }
+    fun move(from: Int, to: Int, auto: Boolean) = withController {
+        if (from != to) moveMediaItem(from, to)
+        val item = getMediaItemAt(to)
+        if (item.isAuto != auto) replaceMediaItem(to, item.withAuto(auto))
+    }
     fun clear() = withController { Radio.reset(); clearMediaItems() }
 
     fun cycleRepeat() = withController {

@@ -211,6 +211,9 @@ class PlaybackService : MediaSessionService() {
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             resetPreload()
+            if (mediaItem != null && mediaItem.isAuto) {
+                player.replaceMediaItem(player.currentMediaItemIndex, mediaItem.withAuto(false))
+            }
             mediaItem?.toSong()?.let(Library::addHistory)
             extendRadio()
             save()
@@ -253,7 +256,7 @@ class PlaybackService : MediaSessionService() {
             runCatching { InnerTube.next(null, playlistId, token) }.onSuccess { page ->
                 if (Radio.playlistId == playlistId) {
                     val existing = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
-                    player.addMediaItems(page.songs.filter { it.id !in existing }.map { it.toMediaItem() })
+                    player.addMediaItems(page.songs.filter { it.id !in existing }.map { it.toMediaItem(auto = true) })
                     Radio.continuation = page.continuation
                 }
             }
@@ -263,10 +266,12 @@ class PlaybackService : MediaSessionService() {
 
     private fun save() {
         if (!::player.isInitialized) return
-        val songs = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).toSong() }
+        val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }.filter { it.toSong() != null }
+        val songs = items.mapNotNull { it.toSong() }
         QueueStore.update {
             SavedQueue(
                 songs = songs,
+                auto = items.map { it.isAuto },
                 index = player.currentMediaItemIndex.coerceAtLeast(0),
                 position = player.currentPosition.coerceAtLeast(0),
                 repeatMode = player.repeatMode,
@@ -279,7 +284,11 @@ class PlaybackService : MediaSessionService() {
         QueueStore.init(this)
         val saved = QueueStore.state.value
         if (saved.songs.isEmpty()) return
-        player.setMediaItems(saved.songs.map { it.toMediaItem() }, saved.index.coerceIn(0, saved.songs.lastIndex), saved.position)
+        player.setMediaItems(
+            saved.songs.mapIndexed { index, song -> song.toMediaItem(saved.auto.getOrNull(index) == true) },
+            saved.index.coerceIn(0, saved.songs.lastIndex),
+            saved.position,
+        )
         player.repeatMode = saved.repeatMode
         player.shuffleModeEnabled = saved.shuffle
         player.prepare()

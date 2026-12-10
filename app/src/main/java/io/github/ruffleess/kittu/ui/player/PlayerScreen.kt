@@ -134,7 +134,7 @@ fun PlayerScreen(
     val backdrop = settings.artBackground
     PlayerTheme(colors) {
         PlayerBackground(colors, Modifier.fillMaxSize()) {
-            if (backdrop) ArtBackdrop(song.thumbnail, colors)
+            if (backdrop && (split || panel == null)) ArtBackdrop(song.thumbnail, colors)
             Column(
                 Modifier
                     .fillMaxSize()
@@ -143,7 +143,7 @@ fun PlayerScreen(
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TopBar(state, onCollapse)
+                TopBar(state, onCollapse, backdrop && (split || panel == null))
                 if (!split && panel != null) {
                     PanelHeader(panel, onPanel)
                     PanelContent(panel, song, state, Modifier.weight(1f).fillMaxWidth())
@@ -165,7 +165,7 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun TopBar(state: PlayerState, onCollapse: () -> Unit) {
+private fun TopBar(state: PlayerState, onCollapse: () -> Unit, overArt: Boolean) {
     val song = state.current ?: return
     var menu by remember { mutableStateOf(false) }
     var showFormat by remember { mutableStateOf(false) }
@@ -185,15 +185,22 @@ private fun TopBar(state: PlayerState, onCollapse: () -> Unit) {
             modifier = Modifier.weight(1f),
             label = "format",
         ) { text ->
-            Text(
-                text,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (text == "Now playing") FontWeight.Normal else FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (text == "Now playing") FontWeight.Normal else FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .then(
+                            if (overArt) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f), RoundedCornerShape(50))
+                            else Modifier
+                        )
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
@@ -325,9 +332,10 @@ private fun ArtBackdrop(url: String?, colors: ArtColors) {
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to colors.bottom.copy(alpha = 0.8f),
-                        0.12f to colors.bottom.copy(alpha = 0.35f),
-                        0.22f to Color.Transparent,
+                        0f to colors.bottom.copy(alpha = 0.95f),
+                        0.1f to colors.bottom.copy(alpha = 0.85f),
+                        0.18f to colors.bottom.copy(alpha = 0.4f),
+                        0.28f to Color.Transparent,
                         0.45f to Color.Transparent,
                         0.75f to colors.bottom.copy(alpha = 0.85f),
                         1f to colors.bottom.copy(alpha = 0.95f),
