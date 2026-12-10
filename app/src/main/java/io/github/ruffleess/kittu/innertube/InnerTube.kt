@@ -31,11 +31,45 @@ object InnerTube {
     private val language: String get() = Locale.getDefault().toLanguageTag().ifEmpty { "en" }
     private val country: String get() = Locale.getDefault().country.ifEmpty { "US" }
 
+    class ApiException(val code: Int, message: String) : IOException(message)
+
+    @Volatile
+    private var undelegated: String? = null
+
+    private val delegatedUser: String?
+        get() {
+            if (!AccountStore.signedIn) return null
+            val id = AccountStore.account?.dataSyncId ?: return null
+            if (id == undelegated) return null
+            if (!id.contains("||") || id.endsWith("||")) return null
+            return id.substringBefore("||").ifEmpty { null }
+        }
+
+    private fun errorMessage(code: Int, body: String): String {
+        val message = runCatching { Json.parseToJsonElement(body).at("error", "message").str }.getOrNull()
+        return if (message.isNullOrBlank()) "HTTP $code" else "HTTP $code: $message"
+    }
+
     private suspend fun post(
         endpoint: String,
         continuation: Continuation? = null,
         body: JsonObjectBuilder.() -> Unit = {},
     ): JsonElement = withContext(Dispatchers.IO) {
+        try {
+            send(endpoint, continuation, delegatedUser, body)
+        } catch (error: ApiException) {
+            if (error.code != 400 || delegatedUser == null) throw error
+            undelegated = AccountStore.account?.dataSyncId
+            send(endpoint, continuation, null, body)
+        }
+    }
+
+    private fun send(
+        endpoint: String,
+        continuation: Continuation?,
+        user: String?,
+        body: JsonObjectBuilder.() -> Unit,
+    ): JsonElement {
         val payload = buildJsonObject {
             putJsonObject("context") {
                 putJsonObject("client") {
@@ -45,10 +79,7 @@ object InnerTube {
                     put("gl", country)
                     AccountStore.account?.visitorData?.let { put("visitorData", it) }
                 }
-                AccountStore.account?.dataSyncId?.takeIf { AccountStore.signedIn }?.let { id ->
-                    val user = id.substringBefore("||")
-                    if (id.contains("||") && user.isNotEmpty()) putJsonObject("user") { put("onBehalfOfUser", user) }
-                }
+                if (user != null) putJsonObject("user") { put("onBehalfOfUser", user) }
             }
             if (continuation != null && !continuation.legacy) put("continuation", continuation.token)
             body()
@@ -70,10 +101,11 @@ object InnerTube {
             .header("X-YouTube-Client-Version", CLIENT_VERSION)
             .also(Auth::apply)
             .build()
-        Http.client.newCall(request).execute().use { response ->
+        return Http.client.newCall(request).execute().use { response ->
             Auth.absorb(response)
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            Json.parseToJsonElement(response.body.string())
+            val text = response.body.string()
+            if (!response.isSuccessful) throw ApiException(response.code, errorMessage(response.code, text))
+            Json.parseToJsonElement(text)
         }
     }
 
