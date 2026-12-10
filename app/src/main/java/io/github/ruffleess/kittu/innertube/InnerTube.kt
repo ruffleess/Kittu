@@ -327,6 +327,7 @@ object InnerTube {
                 likeAction = surface?.at("likeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str ?: found[id]?.like,
                 unlikeAction = surface?.at("unlikeCommand")?.findFirst("performCommentActionEndpoint")?.at("action").str ?: found[id]?.unlike,
                 isReply = properties.at("replyLevel").raw?.toIntOrNull()?.let { it > 0 } == true,
+                replyParams = found[id]?.reply,
             )
         }
     }
@@ -353,6 +354,14 @@ object InnerTube {
     suspend fun postComment(params: String, text: String): Comment? {
         val json = post("comment/create_comment") {
             put("createCommentParams", params)
+            put("commentText", text)
+        }
+        return parseComments(json).firstOrNull()
+    }
+
+    suspend fun postReply(params: String, text: String): Comment? {
+        val json = post("comment/create_comment_reply") {
+            put("createReplyParams", params)
             put("commentText", text)
         }
         return parseComments(json).firstOrNull()

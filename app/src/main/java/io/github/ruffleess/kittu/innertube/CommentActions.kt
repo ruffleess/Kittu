@@ -7,7 +7,7 @@ import java.net.URLDecoder
 import java.util.Base64
 
 object CommentActions {
-    data class Found(val like: String? = null, val unlike: String? = null)
+    data class Found(val like: String? = null, val unlike: String? = null, val reply: String? = null)
 
     private val kinds = setOf("likeCommand", "unlikeCommand", "dislikeCommand", "undislikeCommand", "replyCommand")
 
@@ -22,7 +22,14 @@ object CommentActions {
         fun walk(element: JsonElement?, kind: String?) {
             when (element) {
                 is JsonObject -> element.forEach { (key, value) ->
-                    if (key == "performCommentActionEndpoint") {
+                    if (key == "createReplyParams") {
+                        val params = value.str
+                        val id = params?.let(::decode)?.let { text -> ids.firstOrNull { text.contains(it) } }
+                        if (params != null && id != null) {
+                            val found = result[id] ?: Found()
+                            result[id] = found.copy(reply = found.reply ?: params)
+                        }
+                    } else if (key == "performCommentActionEndpoint") {
                         val action = value.at("action").str
                         val decoded = action?.let(::decode)
                         val id = decoded?.let { text -> ids.firstOrNull { text.contains(it) } }

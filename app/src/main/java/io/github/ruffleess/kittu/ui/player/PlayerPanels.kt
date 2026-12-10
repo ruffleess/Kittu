@@ -1,5 +1,7 @@
 package io.github.ruffleess.kittu.ui.player
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.activity.compose.BackHandler
 import io.github.ruffleess.kittu.innertube.CommentsPage
 import io.github.ruffleess.kittu.innertube.CommentSort
@@ -369,6 +371,7 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
     var draft by remember(song.id) { mutableStateOf("") }
     var posting by remember { mutableStateOf(false) }
     var thread by remember(song.id) { mutableStateOf<Comment?>(null) }
+    var replying by remember(song.id) { mutableStateOf(false) }
     val list = rememberLazyListState()
 
     suspend fun reload() {
@@ -391,7 +394,19 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
 
     val open = thread
     if (open != null) {
-        RepliesView(open, onBack = { thread = null }, modifier = modifier)
+        RepliesView(
+            open,
+            startReply = replying,
+            onBack = {
+                thread = null
+                replying = false
+            },
+            onPosted = {
+                val index = main.items.indexOfFirst { it.id == open.id }
+                if (index >= 0) main.items[index] = main.items[index].copy(replies = adjust(main.items[index].replies, 1))
+            },
+            modifier = modifier,
+        )
         return
     }
 
@@ -455,7 +470,10 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
                 CommentRow(comment, onUpdate = { updated ->
                     val index = main.items.indexOfFirst { it.id == updated.id }
                     if (index >= 0) main.items[index] = updated
-                }, onReplies = { thread = comment })
+                }, onReplies = { thread = comment }, onReply = {
+                    replying = true
+                    thread = comment
+                })
             }
             if (main.next != null) item { SmallLoading() }
         }
@@ -463,12 +481,21 @@ private fun CommentsPanel(song: Song, modifier: Modifier) {
 }
 
 @Composable
-private fun RepliesView(parent: Comment, onBack: () -> Unit, modifier: Modifier) {
+private fun RepliesView(parent: Comment, startReply: Boolean, onBack: () -> Unit, onPosted: () -> Unit, modifier: Modifier) {
+    val account by AccountStore.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val replies = remember(parent.id) { CommentList() }
     val list = rememberLazyListState()
+    val focus = remember { FocusRequester() }
+    var draft by remember(parent.id) { mutableStateOf("") }
+    var target by remember(parent.id) { mutableStateOf(parent) }
+    var posting by remember { mutableStateOf(false) }
     val token = parent.repliesToken
     LaunchedEffect(parent.id) {
         if (token != null) replies.load({ InnerTube.comments(Continuation(token, legacy = false)) }, null) else replies.loading = false
+    }
+    LaunchedEffect(parent.id, startReply) {
+        if (startReply && account.account != null) runCatching { focus.requestFocus() }
     }
     LaunchedEffect(list, parent.id) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
@@ -478,6 +505,36 @@ private fun RepliesView(parent: Comment, onBack: () -> Unit, modifier: Modifier)
                 }
             }
     }
+
+    fun replyTo(comment: Comment) {
+        target = comment
+        draft = if (comment.id == parent.id) "" else "${comment.author} "
+        runCatching { focus.requestFocus() }
+    }
+
+    fun send() {
+        val text = draft.trim()
+        if (text.isEmpty() || posting) return
+        val params = target.replyParams ?: parent.replyParams
+        if (params == null) {
+            Actions.message("YouTube didn't offer replying to this comment")
+            return
+        }
+        posting = true
+        scope.launch {
+            runCatching { InnerTube.postReply(params, text) }
+                .onSuccess { posted ->
+                    draft = ""
+                    target = parent
+                    Actions.message("Reply posted")
+                    if (posted != null && replies.items.none { it.id == posted.id }) replies.items.add(0, posted)
+                    onPosted()
+                }
+                .onFailure { Actions.message("Couldn't post your reply") }
+            posting = false
+        }
+    }
+
     BackHandler(onBack = onBack)
     LazyColumn(state = list, modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
@@ -486,17 +543,36 @@ private fun RepliesView(parent: Comment, onBack: () -> Unit, modifier: Modifier)
                 Text("Replies", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         }
-        item { CommentRow(parent, onUpdate = {}, onReplies = null) }
+        item { CommentRow(parent, onUpdate = {}, onReplies = null, onReply = { replyTo(parent) }) }
+        if (account.account != null) {
+            item {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    placeholder = { Text("Reply to ${target.author}") },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    enabled = !posting,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { send() }),
+                    trailingIcon = {
+                        IconButton(onClick = { send() }, enabled = draft.isNotBlank() && !posting) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, "Reply")
+                        }
+                    },
+                )
+            }
+        }
         item { HorizontalDivider() }
         items(replies.items, key = { it.id }) { reply ->
             CommentRow(reply, onUpdate = { updated ->
                 val index = replies.items.indexOfFirst { it.id == updated.id }
                 if (index >= 0) replies.items[index] = updated
-            }, onReplies = null, modifier = Modifier.padding(start = 24.dp))
+            }, onReplies = null, onReply = { replyTo(reply) }, modifier = Modifier.padding(start = 24.dp))
         }
         when {
             replies.loading || replies.next != null -> item { SmallLoading() }
             replies.failed -> item { Message("Couldn't load replies") }
+            replies.items.isEmpty() -> item { Message("No replies yet") }
         }
     }
 }
@@ -509,7 +585,13 @@ private fun SmallLoading() {
 }
 
 @Composable
-private fun CommentRow(comment: Comment, onUpdate: (Comment) -> Unit, onReplies: (() -> Unit)?, modifier: Modifier = Modifier) {
+private fun CommentRow(
+    comment: Comment,
+    onUpdate: (Comment) -> Unit,
+    onReplies: (() -> Unit)?,
+    onReply: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val account by AccountStore.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
@@ -576,6 +658,10 @@ private fun CommentRow(comment: Comment, onUpdate: (Comment) -> Unit, onReplies:
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (onReply != null && account.account != null) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(onClick = onReply) { Text("Reply", style = MaterialTheme.typography.labelLarge) }
+                }
                 if (onReplies != null && comment.repliesToken != null) {
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = onReplies) {

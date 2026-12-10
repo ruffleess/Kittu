@@ -36,4 +36,14 @@ class CommentActionsTest {
         assertEquals(other, found["UgzBBB"]?.like)
         assertNull(found["UgzCCC"])
     }
+
+    @Test
+    fun findsReplyParamsByCommentId() {
+        val params = token(7, "UgzAAA")
+        val json = Json.parseToJsonElement(
+            """{"replyCommand":{"innertubeCommand":{"createCommentReplyDialogEndpoint":{"dialog":{"commentReplyDialogRenderer":{
+              "replyButton":{"buttonRenderer":{"serviceEndpoint":{"createCommentReplyEndpoint":{"createReplyParams":"$params"}}}}}}}}}}"""
+        )
+        assertEquals(params, CommentActions.collect(json, listOf("UgzAAA"))["UgzAAA"]?.reply)
+    }
 }

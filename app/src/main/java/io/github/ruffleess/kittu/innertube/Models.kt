@@ -120,6 +120,7 @@ data class Comment(
     val likeAction: String? = null,
     val unlikeAction: String? = null,
     val isReply: Boolean = false,
+    val replyParams: String? = null,
 )
 
 data class CommentSort(val title: String, val continuation: Continuation, val selected: Boolean)
