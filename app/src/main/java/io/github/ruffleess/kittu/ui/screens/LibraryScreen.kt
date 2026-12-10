@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -27,7 +26,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,12 +68,10 @@ import io.github.ruffleess.kittu.innertube.Song
 import io.github.ruffleess.kittu.ui.Load
 import io.github.ruffleess.kittu.ui.LocalNavController
 import io.github.ruffleess.kittu.ui.LocalPlayer
-import io.github.ruffleess.kittu.ui.Routes
 import io.github.ruffleess.kittu.ui.components.ErrorView
 import io.github.ruffleess.kittu.ui.components.ItemRow
 import io.github.ruffleess.kittu.ui.components.LoadingView
 import io.github.ruffleess.kittu.ui.components.SongRow
-import io.github.ruffleess.kittu.ui.components.Thumbnail
 import io.github.ruffleess.kittu.ui.open
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -142,11 +138,6 @@ fun LibraryScreen(padding: PaddingValues) {
                 actions = {
                     if (!signedIn && tab == Tab.History && library.history.isNotEmpty()) {
                         IconButton(onClick = Library::clearHistory) { Icon(Icons.Rounded.DeleteSweep, "Clear history") }
-                    }
-                    IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) {
-                        val avatar = account.account?.avatar
-                        if (avatar != null) Thumbnail(avatar, Modifier.size(32.dp), CircleShape, 96)
-                        else Icon(Icons.Rounded.Settings, "Settings")
                     }
                 },
             )

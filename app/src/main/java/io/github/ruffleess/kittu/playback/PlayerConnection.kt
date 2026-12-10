@@ -2,7 +2,10 @@ package io.github.ruffleess.kittu.playback
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import io.github.ruffleess.kittu.download.DownloadStore
+import io.github.ruffleess.kittu.extractor.StreamResolver
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.ruffleess.kittu.innertube.InnerTube
@@ -14,7 +17,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class PlayerState(
     val current: Song? = null,
@@ -25,7 +30,19 @@ data class PlayerState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     val shuffle: Boolean = false,
     val duration: Long = 0,
+    val audio: AudioInfo? = null,
+    val startedAt: Long = 0,
 )
+
+data class AudioInfo(val sampleRate: Int, val codec: String, val bitrate: Int?, val downloaded: Boolean) {
+    val label: String
+        get() = buildList {
+            if (sampleRate > 0) add((if (sampleRate % 1000 == 0) "${sampleRate / 1000}" else "%.1f".format(sampleRate / 1000.0)) + " kHz")
+            add(codec)
+            bitrate?.takeIf { it > 0 }?.let { add("$it kbps") }
+            if (downloaded) add("Downloaded")
+        }.joinToString(" · ")
+}
 
 class PlayerConnection(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -54,8 +71,37 @@ class PlayerConnection(context: Context) {
         }
     }
 
+    private var startedId: String? = null
+    private var startedAt = 0L
+
+    private fun audioInfo(c: MediaController): AudioInfo? {
+        val format = c.currentTracks.groups
+            .filter { it.type == C.TRACK_TYPE_AUDIO }
+            .firstNotNullOfOrNull { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+            ?: return null
+        val id = c.currentMediaItem?.mediaId
+        val download = id?.let { DownloadStore.state.value.songs[it] }
+        val mime = format.sampleMimeType.orEmpty()
+        val codec = when {
+            mime.contains("opus") -> "OPUS"
+            mime.contains("mp4a") || mime.contains("aac") -> "AAC"
+            mime.contains("vorbis") -> "VORBIS"
+            mime.contains("flac") -> "FLAC"
+            mime.contains("mpeg") -> "MP3"
+            else -> mime.substringAfter('/').uppercase().ifEmpty { "AUDIO" }
+        }
+        val bitrate = download?.bitrate ?: id?.let { StreamResolver.cached(it)?.bitrate }
+            ?: format.averageBitrate.takeIf { it > 0 }?.div(1000)
+        return AudioInfo(format.sampleRate, codec, bitrate, download != null)
+    }
+
     private fun refresh() {
         val c = controller ?: return
+        val currentId = c.currentMediaItem?.mediaId
+        if (currentId != startedId) {
+            startedId = currentId
+            startedAt = System.currentTimeMillis()
+        }
         val queue = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).toSong() }
         _state.value = PlayerState(
             current = c.currentMediaItem?.toSong(),
@@ -66,6 +112,8 @@ class PlayerConnection(context: Context) {
             repeatMode = c.repeatMode,
             shuffle = c.shuffleModeEnabled,
             duration = c.duration.takeIf { it > 0 } ?: (c.currentMediaItem?.toSong()?.duration?.times(1000L) ?: 0),
+            audio = audioInfo(c),
+            startedAt = startedAt,
         )
     }
 
@@ -109,6 +157,7 @@ class PlayerConnection(context: Context) {
         Radio.playlistId = playlistId
         Radio.loading = true
         scope.launch {
+            withTimeoutOrNull(6000) { _state.first { it.current?.id == videoId && it.isPlaying } }
             val page = runCatching { InnerTube.next(videoId, playlistId) }.getOrNull()
             Radio.loading = false
             if (page == null || Radio.playlistId != playlistId) return@launch
@@ -146,6 +195,8 @@ class PlayerConnection(context: Context) {
 
     fun next() = withController { seekToNext() }
     fun previous() = withController { seekToPrevious() }
+    fun previousTrack() = withController { if (hasPreviousMediaItem()) seekToPreviousMediaItem() else seekTo(0) }
+    fun nextTrack() = withController { if (hasNextMediaItem()) seekToNextMediaItem() }
     fun seekTo(position: Long) = withController { seekTo(position) }
     fun skipTo(index: Int) = withController { seekTo(index, 0); play() }
     fun remove(index: Int) = withController { removeMediaItem(index) }
@@ -158,6 +209,10 @@ class PlayerConnection(context: Context) {
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+    }
+
+    fun dislikeCurrent() = withController {
+        if (hasNextMediaItem()) seekToNextMediaItem()
     }
 
     fun toggleShuffle() = withController { shuffleModeEnabled = !shuffleModeEnabled }

@@ -268,6 +268,69 @@ object InnerTube {
         post(if (like) "like/like" else "like/removelike") { putJsonObject("target") { put("videoId", videoId) } }
     }
 
+    suspend fun dislikeSong(videoId: String, dislike: Boolean) {
+        post(if (dislike) "like/dislike" else "like/removelike") { putJsonObject("target") { put("videoId", videoId) } }
+    }
+
+    suspend fun trackedShareUrl(videoId: String): String? {
+        val entity = byteArrayOf(0x0a, videoId.length.toByte()) + videoId.toByteArray()
+        val json = post("share/get_share_panel") {
+            put("serializedSharedEntity", java.util.Base64.getEncoder().encodeToString(entity))
+        }
+        return Regex("https://music\\.youtube\\.com/watch\\?v=[^\"\\s]*si=[^\"\\s]*").find(json.toString())?.value
+    }
+
+    suspend fun comments(videoId: String): CommentsPage {
+        val json = post("next") {
+            put("videoId", videoId)
+            put("isAudioOnly", true)
+        }
+        val token = json.findAll("tabRenderer").firstNotNullOfOrNull { tab ->
+            tab.at("content", "sectionListRenderer", "continuations", 0, "reloadContinuationData", "continuation").str
+        } ?: return CommentsPage(emptyList(), null, null, null)
+        return comments(Continuation(token, legacy = false))
+    }
+
+    suspend fun comments(continuation: Continuation): CommentsPage {
+        val json = post("next", continuation)
+        val payloads = json.findAll("commentEntityPayload").associateBy { it.at("key").str }
+        val keys = json.findAll("commentThreadRenderer").mapNotNull { it.at("commentViewModel", "commentViewModel", "commentKey").str }
+        val ordered = keys.mapNotNull { payloads[it] }.ifEmpty { payloads.values.filter { it.at("properties", "replyLevel").str == "0" } }
+        val comments = ordered.mapNotNull { payload ->
+            val properties = payload.at("properties")
+            val id = properties.at("commentId").str ?: return@mapNotNull null
+            Comment(
+                id = id,
+                author = payload.at("author", "displayName").str ?: properties.at("authorButtonA11y").str.orEmpty(),
+                avatar = payload.at("author", "avatarThumbnailUrl").str,
+                text = properties.at("content", "content").str.orEmpty(),
+                published = properties.at("publishedTime").str.orEmpty(),
+                likes = payload.at("toolbar", "likeCountNotliked").str?.trim()?.ifEmpty { null },
+                replies = payload.at("toolbar", "replyCount").str?.trim()?.ifEmpty { null },
+                isCreator = payload.at("author", "isCreator").str == "true" || payload.at("author", "isArtist").str == "true",
+            )
+        }
+        val actions = json.at("onResponseReceivedEndpoints").list.flatMap { endpoint ->
+            (endpoint.at("reloadContinuationItemsCommand", "continuationItems") ?: endpoint.at("appendContinuationItemsAction", "continuationItems")).list
+        }
+        val next = actions.lastOrNull()?.at("continuationItemRenderer")?.findFirst("continuationCommand")?.at("token").str
+        val count = json.findFirst("commentsHeaderRenderer")?.at("countText").text()
+        val create = json.findFirst("createCommentEndpoint")?.at("createCommentParams").str
+        return CommentsPage(comments, next?.let { Continuation(it, legacy = false) }, count, create)
+    }
+
+    suspend fun postComment(params: String, text: String) {
+        val json = post("comment/create_comment") {
+            put("createCommentParams", params)
+            put("commentText", text)
+        }
+        if (json.findFirst("commentEntityPayload") == null && json.findFirst("createCommentAction") == null &&
+            json.at("actionResult", "status").str != "STATUS_SUCCEEDED"
+        ) {
+            throw IOException("Comment was not posted")
+        }
+    }
+
     suspend fun likePlaylist(playlistId: String, like: Boolean) {
         post(if (like) "like/like" else "like/removelike") { putJsonObject("target") { put("playlistId", playlistId) } }
     }

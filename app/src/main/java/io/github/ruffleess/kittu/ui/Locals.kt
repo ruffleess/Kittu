@@ -1,5 +1,6 @@
 package io.github.ruffleess.kittu.ui
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavController
 import io.github.ruffleess.kittu.innertube.Album
@@ -12,6 +13,7 @@ import java.net.URLEncoder
 
 val LocalPlayer = staticCompositionLocalOf<PlayerConnection> { error("No player") }
 val LocalNavController = staticCompositionLocalOf<NavController> { error("No nav controller") }
+val LocalSearchFocus = compositionLocalOf { 0 }
 
 object Routes {
     const val HOME = "home"

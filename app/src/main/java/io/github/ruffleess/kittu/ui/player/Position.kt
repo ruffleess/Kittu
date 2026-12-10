@@ -11,12 +11,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
-fun rememberPosition(player: PlayerConnection, state: PlayerState): State<Long> {
+fun rememberPosition(player: PlayerConnection, state: PlayerState, interval: Long = 250): State<Long> {
     val position = remember { mutableLongStateOf(player.position) }
     LaunchedEffect(state.isPlaying, state.current?.id, state.index) {
         position.longValue = player.position
         while (isActive && state.isPlaying) {
-            delay(250)
+            delay(interval)
             position.longValue = player.position
         }
     }

@@ -20,6 +20,8 @@ object StreamResolver {
     private const val LIFETIME = 4L * 60 * 60 * 1000
     private val cache = ConcurrentHashMap<String, Entry>()
 
+    fun cached(videoId: String): Resolved? = cache[videoId]?.resolved
+
     fun invalidate(videoId: String) {
         cache.remove(videoId)
     }

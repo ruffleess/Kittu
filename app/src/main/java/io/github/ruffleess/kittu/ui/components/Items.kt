@@ -1,5 +1,11 @@
 package io.github.ruffleess.kittu.ui.components
 
+import androidx.compose.material.icons.rounded.HeartBroken
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import io.github.ruffleess.kittu.data.Share
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -83,7 +89,7 @@ fun Item.subtitle(): String = when (this) {
 }
 
 @Composable
-private fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
+fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit, onNavigate: () -> Unit = {}) {
     val player = LocalPlayer.current
     val nav = LocalNavController.current
     val requests = LocalRequests.current
@@ -91,6 +97,9 @@ private fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
     val downloads by DownloadStore.state.collectAsStateWithLifecycle()
     val account by AccountStore.state.collectAsStateWithLifecycle()
     val liked = library.liked.any { it.id == song.id }
+    val disliked = song.id in library.disliked
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val downloaded = song.id in downloads.songs
     val pending = downloads.pending.any { it.song.id == song.id }
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
@@ -114,6 +123,16 @@ private fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
             leadingIcon = { Icon(if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, null) },
             onClick = { onDismiss(); Actions.toggle(song) },
         )
+        DropdownMenuItem(
+            text = { Text(if (disliked) "Remove dislike" else "Dislike") },
+            leadingIcon = { Icon(Icons.Rounded.HeartBroken, null) },
+            onClick = { onDismiss(); Actions.toggleDislike(song) },
+        )
+        DropdownMenuItem(
+            text = { Text("Share") },
+            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+            onClick = { onDismiss(); scope.launch { Share.send(context, song) } },
+        )
         when {
             downloaded -> DropdownMenuItem(
                 text = { Text("Remove download") },
@@ -131,25 +150,26 @@ private fun SongMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit) {
                 onClick = { onDismiss(); requests.download(listOf(song)) },
             )
         }
-        if (account.account != null) {
-            DropdownMenuItem(
-                text = { Text("Add to playlist") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
-                onClick = { onDismiss(); requests.addToPlaylist(song) },
-            )
-        }
+        DropdownMenuItem(
+            text = { Text("Add to playlist") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
+            onClick = {
+                onDismiss()
+                if (account.account != null) requests.addToPlaylist(song) else Actions.message("Sign in to add songs to your playlists")
+            },
+        )
         song.album?.let { album ->
             DropdownMenuItem(
                 text = { Text("Go to album") },
                 leadingIcon = { Icon(Icons.Rounded.Album, null) },
-                onClick = { onDismiss(); nav.navigate(Routes.album(album.id)) },
+                onClick = { onDismiss(); onNavigate(); nav.navigate(Routes.album(album.id)) },
             )
         }
         song.artists.filter { it.id != null }.forEach { artist ->
             DropdownMenuItem(
                 text = { Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Rounded.Person, null) },
-                onClick = { onDismiss(); nav.navigate(Routes.artist(artist.id!!)) },
+                onClick = { onDismiss(); onNavigate(); nav.navigate(Routes.artist(artist.id!!)) },
             )
         }
     }
@@ -227,18 +247,20 @@ fun SongRow(
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "More")
             }
-            SongMenu(song, menu) { menu = false }
+            SongMenu(song, menu, onDismiss = { menu = false })
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemRow(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (item is Song) return SongRow(item, onClick, modifier)
+    var menu by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -254,16 +276,19 @@ fun ItemRow(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Box { ItemMenu(item, menu, onDismiss = { menu = false }) }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ItemCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    var menu by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
             .width(160.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
             .padding(8.dp),
     ) {
         Thumbnail(
@@ -287,6 +312,7 @@ fun ItemCard(item: Item, onClick: () -> Unit, modifier: Modifier = Modifier) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        Box { ItemMenu(item, menu, onDismiss = { menu = false }) }
     }
 }
 

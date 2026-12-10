@@ -105,3 +105,21 @@ enum class SearchFilter(val params: String?) {
     Artists("EgWKAQIgAWoMEA4QChADEAQQCRAF"),
     Playlists("EgeKAQQoAEABagwQDhAKEAMQBBAJEAU="),
 }
+
+data class Comment(
+    val id: String,
+    val author: String,
+    val avatar: String?,
+    val text: String,
+    val published: String,
+    val likes: String?,
+    val replies: String?,
+    val isCreator: Boolean,
+)
+
+data class CommentsPage(
+    val comments: List<Comment>,
+    val continuation: Continuation?,
+    val count: String?,
+    val createParams: String?,
+)

@@ -40,6 +40,18 @@ object Actions {
         }
     }
 
+    fun toggleDislike(song: Song): Boolean {
+        val disliking = !Library.isDisliked(song.id)
+        Library.setDisliked(song, disliking)
+        if (AccountStore.signedIn) {
+            scope.launch {
+                runCatching { InnerTube.dislikeSong(song.id, disliking) }
+                    .onFailure { message("Couldn't sync with your YouTube Music account") }
+            }
+        }
+        return disliking
+    }
+
     fun addToPlaylist(playlist: Playlist, song: Song) {
         scope.launch {
             runCatching { InnerTube.addToPlaylist(playlist.id, song.id) }

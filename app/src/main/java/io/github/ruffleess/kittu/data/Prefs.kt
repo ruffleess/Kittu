@@ -11,6 +11,13 @@ enum class FolderLayout(val label: String, val example: String) {
     Flat("Flat", "Daft Punk - One More Time.opus"),
 }
 
+enum class ShareLink(val label: String, val example: String) {
+    YoutuBe("YouTube short link", "youtu.be/dQw4w9WgXcQ"),
+    YouTube("YouTube", "youtube.com/watch?v=dQw4w9WgXcQ"),
+    Music("YouTube Music", "music.youtube.com/watch?v=dQw4w9WgXcQ"),
+    MusicTracked("YouTube Music with tracking", "music.youtube.com/watch?v=dQw4w9WgXcQ&si=…"),
+}
+
 @Serializable
 data class Settings(
     val theme: ThemeMode = ThemeMode.System,
@@ -26,6 +33,12 @@ data class Settings(
     val embedMetadata: Boolean = true,
     val coverFile: Boolean = true,
     val smart: SmartSettings = SmartSettings(),
+    val splitPlayer: Boolean = true,
+    val artBackground: Boolean = false,
+    val syncedLyrics: Boolean = true,
+    val shareLink: ShareLink = ShareLink.YoutuBe,
+    val preloadCount: Int = 2,
+    val preloadKb: Int = 1024,
 )
 
 @Serializable

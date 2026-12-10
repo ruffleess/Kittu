@@ -53,6 +53,7 @@ import io.github.ruffleess.kittu.data.Actions
 import io.github.ruffleess.kittu.data.FolderLayout
 import io.github.ruffleess.kittu.data.Library
 import io.github.ruffleess.kittu.data.Prefs
+import io.github.ruffleess.kittu.data.ShareLink
 import io.github.ruffleess.kittu.data.ThemeMode
 import io.github.ruffleess.kittu.download.Formats
 import io.github.ruffleess.kittu.download.Storage
@@ -140,6 +141,9 @@ fun SettingsScreen(padding: PaddingValues) {
     val nav = LocalNavController.current
     val context = LocalContext.current
     var formatDialog by remember { mutableStateOf(false) }
+    var preloadDialog by remember { mutableStateOf(false) }
+    var amountDialog by remember { mutableStateOf(false) }
+    var shareDialog by remember { mutableStateOf(false) }
     var layoutDialog by remember { mutableStateOf(false) }
     var signOutDialog by remember { mutableStateOf(false) }
 
@@ -235,6 +239,37 @@ fun SettingsScreen(padding: PaddingValues) {
                     settings.audioOffload,
                 ) { value -> Prefs.update { it.copy(audioOffload = value) } }
             }
+            item {
+                ClickRow(
+                    "Preload upcoming songs",
+                    if (settings.preloadCount == 0) "Off. Only the playing song is loaded" else "Next ${settings.preloadCount} ${if (settings.preloadCount == 1) "song" else "songs"}, after the playing song has fully loaded",
+                ) { preloadDialog = true }
+            }
+            item {
+                ClickRow("Preload amount per song", preloadLabel(settings.preloadKb)) { amountDialog = true }
+            }
+            item {
+                SwitchRow(
+                    "Split player on large screens",
+                    "On foldables and tablets the player takes one half and lyrics, queue or comments open in the other",
+                    settings.splitPlayer,
+                ) { value -> Prefs.update { it.copy(splitPlayer = value) } }
+            }
+            item {
+                SwitchRow(
+                    "Album art background",
+                    "Show the album art behind the player controls. You can also long press the album art in the player",
+                    settings.artBackground,
+                ) { value -> Prefs.update { it.copy(artBackground = value) } }
+            }
+            item {
+                SwitchRow(
+                    "Synced lyrics",
+                    "Fetch time synced lyrics from LRCLIB, an open lyrics database. Sends the song title, artist, album and length to lrclib.net",
+                    settings.syncedLyrics,
+                ) { value -> Prefs.update { it.copy(syncedLyrics = value) } }
+            }
+            item { ClickRow("Share links", "${settings.shareLink.label}: ${settings.shareLink.example}") { shareDialog = true } }
 
             item { SettingsHeader("Downloads") }
             item { ClickRow("Download format", Formats.label(settings.downloadItag)) { formatDialog = true } }
@@ -291,6 +326,49 @@ fun SettingsScreen(padding: PaddingValues) {
         }
     }
 
+    if (preloadDialog) {
+        ChoiceDialog(
+            title = "Preload upcoming songs",
+            options = (0..5).toList(),
+            selected = settings.preloadCount,
+            label = { count -> if (count == 0) "Off" else "$count ${if (count == 1) "song" else "songs"}" },
+            note = "Starts once the playing song is fully loaded so it always comes first",
+            onDismiss = { preloadDialog = false },
+        ) { count ->
+            Prefs.update { it.copy(preloadCount = count) }
+            preloadDialog = false
+        }
+    }
+
+    if (amountDialog) {
+        ChoiceDialog(
+            title = "Preload amount per song",
+            options = listOf(256, 512, 1024, 2048, 4096, 0),
+            selected = settings.preloadKb,
+            label = ::preloadLabel,
+            detail = { kb -> if (kb == 0) "Uses the most data" else "About ${kb * 8 / 160} seconds at 160 kbps" },
+            onDismiss = { amountDialog = false },
+        ) { kb ->
+            Prefs.update { it.copy(preloadKb = kb) }
+            amountDialog = false
+        }
+    }
+
+    if (shareDialog) {
+        ChoiceDialog(
+            title = "Share links",
+            options = ShareLink.entries.toList(),
+            selected = settings.shareLink,
+            label = { it.label },
+            detail = { it.example },
+            note = "Links from YouTube Music's own share menu carry a tracking code. The other options are clean links.",
+            onDismiss = { shareDialog = false },
+        ) { kind ->
+            Prefs.update { it.copy(shareLink = kind) }
+            shareDialog = false
+        }
+    }
+
     if (formatDialog) {
         ChoiceDialog(
             title = "Download format",
@@ -332,4 +410,10 @@ fun SettingsScreen(padding: PaddingValues) {
             dismissButton = { TextButton(onClick = { signOutDialog = false }) { Text("Cancel") } },
         )
     }
+}
+
+private fun preloadLabel(kb: Int): String = when {
+    kb == 0 -> "Whole song"
+    kb >= 1024 -> "${kb / 1024} MB"
+    else -> "$kb KB"
 }

@@ -16,6 +16,7 @@ data class LibraryData(
     val history: List<Song> = emptyList(),
     val plays: Map<String, Int> = emptyMap(),
     val lastPlayed: Map<String, Long> = emptyMap(),
+    val disliked: Set<String> = emptySet(),
 )
 
 object Library : JsonStore<LibraryData>("library.json", LibraryData.serializer(), LibraryData()) {
@@ -30,10 +31,19 @@ object Library : JsonStore<LibraryData>("library.json", LibraryData.serializer()
         }
     }
 
+    fun isDisliked(id: String) = id in state.value.disliked
+
+    fun setDisliked(song: Song, disliked: Boolean) = update { data ->
+        data.copy(
+            disliked = if (disliked) data.disliked + song.id else data.disliked - song.id,
+            liked = if (disliked) data.liked.filterNot { it.id == song.id } else data.liked,
+        )
+    }
+
     fun toggle(item: Item) = update { data ->
         fun <T : Item> List<T>.flip(value: T) = if (any { it.id == value.id }) filterNot { it.id == value.id } else listOf(value) + this
         when (item) {
-            is Song -> data.copy(liked = data.liked.flip(item))
+            is Song -> data.copy(liked = data.liked.flip(item), disliked = data.disliked - item.id)
             is Album -> data.copy(albums = data.albums.flip(item))
             is Artist -> data.copy(artists = data.artists.flip(item))
             is Playlist -> data.copy(playlists = data.playlists.flip(item))

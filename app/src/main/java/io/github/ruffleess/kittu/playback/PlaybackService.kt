@@ -14,6 +14,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -26,6 +27,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.ruffleess.kittu.MainActivity
 import io.github.ruffleess.kittu.data.Library
 import io.github.ruffleess.kittu.data.Prefs
+import io.github.ruffleess.kittu.download.Downloads
 import io.github.ruffleess.kittu.download.SmartDownloads
 import io.github.ruffleess.kittu.data.QueueStore
 import io.github.ruffleess.kittu.data.SavedQueue
@@ -33,6 +35,7 @@ import io.github.ruffleess.kittu.extractor.StreamResolver
 import io.github.ruffleess.kittu.innertube.InnerTube
 import io.github.ruffleess.kittu.net.Http
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -48,6 +51,9 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var player: ExoPlayer
     private lateinit var cache: SimpleCache
+    private lateinit var cached: CacheDataSource.Factory
+    private var preloadJob: Job? = null
+    private var preloadedFor: String? = null
     private var session: MediaSession? = null
     private val retried = mutableSetOf<String>()
 
@@ -58,9 +64,9 @@ class PlaybackService : MediaSessionService() {
             LeastRecentlyUsedCacheEvictor(512L * 1024 * 1024),
             StandaloneDatabaseProvider(this),
         )
-        val upstream = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.USER_AGENT)
+        val upstream = ChunkedDataSource.Factory(OkHttpDataSource.Factory(Http.client).setUserAgent(Http.USER_AGENT))
         val resolving = ResolvingDataSource.Factory(upstream) { spec -> resolve(spec) }
-        val cached = CacheDataSource.Factory()
+        cached = CacheDataSource.Factory()
             .setCache(cache)
             .setUpstreamDataSourceFactory(resolving)
             .setCacheKeyFactory { spec -> spec.key ?: spec.uri.toString() }
@@ -69,6 +75,7 @@ class PlaybackService : MediaSessionService() {
 
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setLoadControl(WholeSongLoadControl())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true,
@@ -102,6 +109,7 @@ class PlaybackService : MediaSessionService() {
             while (isActive) {
                 delay(1000)
                 trackPlay()
+                preload()
             }
         }
     }
@@ -127,6 +135,48 @@ class PlaybackService : MediaSessionService() {
             SmartDownloads.onPlayCounted(song, count)
             HistorySync.report(song.id, (playedMs / 1000).toInt(), (duration / 1000).toInt())
         }
+    }
+
+    private fun preload() {
+        val item = player.currentMediaItem ?: return
+        if (preloadedFor == item.mediaId) return
+        val settings = Prefs.state.value
+        val duration = player.duration
+        val complete = Downloads.isDownloaded(item.mediaId) ||
+            (duration > 0 && player.bufferedPosition >= duration - 1000)
+        if (!complete) return
+        preloadedFor = item.mediaId
+        preloadJob?.cancel()
+        if (settings.preloadCount <= 0) return
+        val timeline = player.currentTimeline
+        val ids = mutableListOf<String>()
+        var index = player.currentMediaItemIndex
+        val repeat = if (player.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
+        while (ids.size < settings.preloadCount && !timeline.isEmpty) {
+            index = timeline.getNextWindowIndex(index, repeat, player.shuffleModeEnabled)
+            if (index == C.INDEX_UNSET || index == player.currentMediaItemIndex) break
+            val id = player.getMediaItemAt(index).mediaId
+            if (id in ids) break
+            ids += id
+        }
+        val length = if (settings.preloadKb <= 0) C.LENGTH_UNSET.toLong() else settings.preloadKb * 1024L
+        preloadJob = scope.launch(Dispatchers.IO) {
+            for (id in ids) {
+                if (Downloads.isDownloaded(id)) continue
+                val spec = DataSpec.Builder().setUri("$STREAM_SCHEME://$id").setKey(id).setLength(length).build()
+                val writer = CacheWriter(cached.createDataSource(), spec, null, null)
+                val handle = coroutineContext[Job]?.invokeOnCompletion { writer.cancel() }
+                runCatching { writer.cache() }
+                handle?.dispose()
+                if (!isActive) break
+            }
+        }
+    }
+
+    private fun resetPreload() {
+        preloadJob?.cancel()
+        preloadJob = null
+        preloadedFor = null
     }
 
     private fun applyOffload(enabled: Boolean) {
@@ -160,12 +210,14 @@ class PlaybackService : MediaSessionService() {
 
     private val listener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            resetPreload()
             mediaItem?.toSong()?.let(Library::addHistory)
             extendRadio()
             save()
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) preloadedFor = null
             extendRadio()
         }
 

@@ -64,6 +64,7 @@ import io.github.ruffleess.kittu.innertube.SearchSummary
 import io.github.ruffleess.kittu.ui.Load
 import io.github.ruffleess.kittu.ui.LocalNavController
 import io.github.ruffleess.kittu.ui.LocalPlayer
+import io.github.ruffleess.kittu.ui.LocalSearchFocus
 import io.github.ruffleess.kittu.ui.components.ErrorView
 import io.github.ruffleess.kittu.ui.components.ItemRow
 import io.github.ruffleess.kittu.ui.components.LoadingView
@@ -152,7 +153,8 @@ fun SearchScreen(padding: PaddingValues, model: SearchViewModel = viewModel()) {
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(Unit) { if (model.submitted.value.isEmpty()) focus.requestFocus() }
+    val focusTrigger = LocalSearchFocus.current
+    LaunchedEffect(focusTrigger) { if (focusTrigger > 0 && model.submitted.value.isEmpty()) focus.requestFocus() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         TextField(

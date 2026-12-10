@@ -1,5 +1,16 @@
 package io.github.ruffleess.kittu.ui.screens
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.unit.dp
+import io.github.ruffleess.kittu.data.AccountStore
+import io.github.ruffleess.kittu.ui.LocalNavController
+import io.github.ruffleess.kittu.ui.Routes
+import io.github.ruffleess.kittu.ui.components.Thumbnail
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -84,9 +95,23 @@ fun HomeScreen(padding: PaddingValues, model: HomeViewModel = viewModel()) {
     }
     LaunchedEffect(nearEnd, state) { if (nearEnd) model.more() }
 
+    val nav = LocalNavController.current
+    val account by AccountStore.state.collectAsStateWithLifecycle()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { LargeTopAppBar(title = { Text("Home") }, scrollBehavior = scroll) },
+        topBar = {
+            LargeTopAppBar(
+                title = { Text("Home") },
+                actions = {
+                    IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) {
+                        val avatar = account.account?.avatar
+                        if (avatar != null) Thumbnail(avatar, Modifier.size(32.dp), CircleShape, 96)
+                        else Icon(Icons.Rounded.Settings, "Settings")
+                    }
+                },
+                scrollBehavior = scroll,
+            )
+        },
         contentWindowInsets = WindowInsets(0),
     ) { inner ->
         PullToRefreshBox(

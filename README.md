@@ -10,7 +10,14 @@ Kittu is inspired by [umihi-music](https://github.com/ilianoKokoro/umihi-music).
 - Home feed, search with suggestions and filters for songs, videos, albums, artists and playlists
 - Album, artist and playlist pages
 - Background playback through Media3 with notification and lock screen controls
-- Endless radio, queue editing, shuffle and repeat, lyrics
+- Endless radio, queue editing, shuffle and repeat
+- Time synced lyrics from [LRCLIB](https://lrclib.net) that follow the song and let you tap a line to jump to it, with YouTube Music's own lyrics as a fallback
+- Song comments, likes and dislikes (a broken heart), and sharing as clean `youtu.be`, YouTube or YouTube Music links, or YouTube Music's tracked link if you prefer
+- Player colors are picked from the album art. Dark mode prefers dark colors unless the art is mostly light, and light mode the other way around
+- Tap the album art to pause, swipe it to skip, long press it to turn it into a full height background
+- Shows the actual stream for the first 40 seconds of every song, for example 48 kHz · OPUS · 160 kbps
+- The playing song is always loaded first and in full, then a chosen number of upcoming songs is preloaded by a chosen amount
+- Foldables and tablets show two screens side by side. Switching tabs replaces the half you last touched, and picking the tab shown in the other half swaps them. The player opens in one half with lyrics, the queue or comments in the other
 - Optional audio offload: decoding is handed to the device's dedicated low-power audio hardware when it supports the format
 
 ### Your account, without Google Play Services
